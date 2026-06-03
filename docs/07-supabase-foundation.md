@@ -14,14 +14,14 @@ This foundation adds:
 - a Next.js `src/proxy.ts` session refresh hook that no-ops until Supabase env vars exist
 - sign-in, sign-up, sign-out, and workspace onboarding server actions
 - request-time app route protection once Supabase env vars are configured
-- an initial migration in `supabase/migrations`
+- migrations in `supabase/migrations`
 - tests that guard the RLS and AI job contract
 
 The app still runs without Supabase credentials so CI, previews, and mocked UX stay stable while the live Supabase project is connected.
 
-## Cloud Project
+## Cloud Projects
 
-Current Supabase project:
+Production Supabase project:
 
 ```text
 Name: CoachCast
@@ -30,17 +30,31 @@ Region: eu-central-1
 URL: https://jqutwjhdupqmzhnydxzk.supabase.co
 ```
 
-The database password is private operator state. Do not commit it, paste it into chat, or store it in repo files. Use the Supabase dashboard password reset flow if it is lost.
+Staging Supabase project:
+
+```text
+Name: CoachCast-Staging
+Project ref: ebzjbucqyhpkramomzvp
+Region: eu-central-1
+URL: https://ebzjbucqyhpkramomzvp.supabase.co
+Owner: Supabase organization cddevabxopkgdivkfvde / Vercel team israeleitans-projects
+Purpose: Vercel Preview validation and pre-release testing
+```
+
+Database passwords and API keys are private operator state. Do not commit them, paste them into chat, or store them in repo files. Use the Supabase dashboard password reset or API key rotation flow if a value is lost or exposed.
 
 Current live schema status:
 
-- migration `202605260001` is applied remotely
+- migrations `202605260001` and `202606030001` are applied to Production and Staging
 - 6 application tables exist
 - RLS is enabled on all 6 application tables
 - 24 public RLS policies exist
-- `src/lib/supabase/database.types.ts` is generated from the live project
-- Vercel Supabase env vars are configured for Production, Development, and Preview
-- Supabase Auth URL configuration is complete for production, local development, and Vercel preview redirects
+- `src/lib/supabase/database.types.ts` matches generated Staging types as of 2026-05-31
+- helper functions used by triggers and RLS live in a private schema after `202606030001`
+- FK advisor indexes exist for `ai_jobs.created_by`, `content_ideas.brand_profile_id`, and `script_drafts.content_idea_id`
+- Vercel Production Supabase env vars point to Production
+- Vercel Preview Supabase env vars point to Staging
+- Supabase Auth URL configuration is complete for Production, local development, and Vercel Preview redirects
 - production deployment `dpl_EgRR5RQqPzUYUsTDJCaG99qQQm54` was built after env setup
 - production sign-in and workspace creation were validated with a confirmed test user and cleaned up
 - live app routes read `workspaces`, `brand_profiles`, and `content_ideas` through authenticated Supabase server queries
@@ -94,9 +108,9 @@ Every application table has RLS enabled. Workspace-scoped content uses `public.i
 ## Next Implementation Steps
 
 1. Recheck public self-service sign-up after Supabase Auth rate limiting clears, or configure custom SMTP before real users.
-2. Monitor the daily Vercel Cron worker path and decide when to move to a more frequent schedule or a later queue service.
-3. Add the next AI pipeline slice only after defining a prompt contract, eval fixture, and worker validation plan.
-4. Create a separate staging Supabase environment before real users or serious preview testing.
+2. Enable Supabase Auth leaked password protection before public sign-up or explicitly accept the residual risk.
+3. Monitor the daily Vercel Cron worker path and decide when to move to a more frequent schedule or a later queue service.
+4. Add the next AI pipeline slice only after defining a prompt contract, eval fixture, and worker validation plan.
 
 ## Operator Setup Commands
 
@@ -108,10 +122,10 @@ npx supabase db push --linked
 npx supabase gen types --project-id jqutwjhdupqmzhnydxzk --schema public --lang typescript | Out-File -FilePath src/lib/supabase/database.types.ts -Encoding utf8
 ```
 
-Vercel requires these Supabase variables for each target environment:
+Vercel requires these Supabase variables for each target environment. Production uses the Production project values; Preview uses the Staging project values.
 
 ```text
-NEXT_PUBLIC_SUPABASE_URL=https://jqutwjhdupqmzhnydxzk.supabase.co
+NEXT_PUBLIC_SUPABASE_URL=<matching Supabase project URL>
 NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=<from Supabase Project Settings > API>
 SUPABASE_SECRET_KEY=<from Supabase Project Settings > API>
 ```
@@ -135,11 +149,9 @@ npx vercel env add SUPABASE_SECRET_KEY development
 npx vercel env add NEXT_PUBLIC_SUPABASE_URL preview
 npx vercel env add NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY preview
 npx vercel env add SUPABASE_SECRET_KEY preview
-npx vercel env add OPENAI_API_KEY preview
-npx vercel env add OPENAI_BRAND_SCAN_MODEL preview
-npx vercel env add AI_WORKER_SECRET preview
-npx vercel env add CRON_SECRET preview
 ```
+
+Do not add `OPENAI_API_KEY`, `AI_WORKER_SECRET`, or `CRON_SECRET` to Preview until live Preview worker execution is approved.
 
 ## Supabase Auth URL Configuration
 
@@ -156,6 +168,40 @@ https://coachcast-*-israeleitans-projects.vercel.app/**
 ```
 
 Supabase allows wildcards for preview URLs, but production should use exact redirect paths where practical.
+
+Staging Auth URL configuration as of 2026-05-31:
+
+```text
+Site URL:
+https://coachcast-git-codex-improve-signup-8c7750-israeleitans-projects.vercel.app
+
+Additional Redirect URLs:
+http://localhost:3000/**
+http://127.0.0.1:3000/**
+https://coachcast-*-israeleitans-projects.vercel.app/**
+```
+
+## Staging Preview Validation
+
+Validation completed on 2026-05-31 against Preview deployment `dpl_FWMQo9w1vRn6j1dvYLk3MQjxfVcY`:
+
+- `https://coachcast-l0fv2dres-israeleitans-projects.vercel.app` was built after Preview Supabase env vars were rewired to Staging.
+- Staging migration history includes `202605260001`.
+- Staging schema has 6 app tables with RLS enabled and 24 public policies.
+- Generated Staging types match the checked-in database types.
+- Protected route smoke with `vercel curl` passed for `/api/health`, `/`, `/app`, `/app/onboarding`, and `/app/scripts/demo`.
+- `npm run smoke` against the protected Preview URL returned `401` on `/api/health`; use `vercel curl` or a configured Vercel protection bypass for protected Preview smoke.
+- A confirmed staging-only user signed in through Preview, completed onboarding, and created one workspace plus one owner membership in Staging.
+- The same validation user and workspace were absent from Production.
+- Cleanup deleted the staging user and verified 0 matching users, workspaces, memberships, AI jobs, and brand profiles remained.
+
+Database advisor hardening validation completed on 2026-06-03:
+
+- `202606030001_harden_database_advisor_findings.sql` applied to Staging.
+- Staging lint returned no schema errors.
+- Staging advisors no longer report function search-path, security-definer RPC exposure, or unindexed-FK findings.
+- Staging Preview sign-in/onboarding still created and rendered a workspace after helper functions moved into `app_private`.
+- The staging validation user/workspace was cleaned up.
 
 ## Production Validation
 
@@ -178,3 +224,13 @@ Production write validation completed on 2026-05-28:
 - deleted the test Auth user and verified 0 matching users/workspaces remained
 
 The public self-service sign-up email flow still needs a later check. During validation, app sign-up returned `sign-up-failed` and direct Supabase Auth sign-up returned HTTP 429, consistent with provider-side sign-up/email rate limiting.
+
+Database advisor hardening validation completed on 2026-06-03:
+
+- `202606030001_harden_database_advisor_findings.sql` applied to Production.
+- Production lint returned no schema errors.
+- Production advisors no longer report function search-path, security-definer RPC exposure, or unindexed-FK findings.
+- Production sign-in/onboarding still created and rendered a workspace after helper functions moved into `app_private`.
+- Cleanup verified 0 matching users, workspaces, memberships, AI jobs, and brand profiles remained.
+- Production advisors still report Auth leaked-password protection disabled; this is tracked under public sign-up readiness.
+- Production advisors may report the new FK indexes as unused until real usage accumulates. Keep them unless query-plan evidence shows they are harmful.

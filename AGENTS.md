@@ -30,6 +30,22 @@ For tasks with many steps, split the work into phases:
 
 After each phase, be able to say what changed, what evidence confirms it, what remains uncertain, and whether it is safe to continue.
 
+## Token And Context Budget
+
+Treat context as production infrastructure. Long chats, repeated broad scans, and repeated skill loading raise cost and lower reliability.
+
+For each new session:
+
+1. Read this file and `planning/NEXT_SESSION.md` first.
+2. Read `planning/STATE.md` only when the next-session file says the current state is insufficient.
+3. Read acceptance files and source files only for the active task.
+4. Do not crawl the full repo unless the user asks for an audit or the task truly requires it.
+5. Use skills only when they directly match the current task. After a recurring pattern is learned, promote the durable rule here or into `planning/STATE.md` instead of repeatedly loading that skill.
+6. Prefer `rg --files`, targeted `rg`, and small file excerpts over bulk file reads.
+7. If context quality falls below 70, create or refresh a handoff and start a fresh session before implementation work.
+
+Use `planning/NEXT_SESSION.md` as the compact continuation entry point. Keep it short enough that a new agent can continue without reading old chat history.
+
 ## Project Commands
 
 Use these commands from the repository root:
@@ -58,6 +74,8 @@ npm run docker:build
 - Use squash merge by default.
 - Include summary, why, assumptions, affected files, validation, risk, rollback, and remaining gaps in every PR.
 - Do not stage unrelated local changes.
+- When user approval is needed, say `Approval needed:` clearly, name the exact action, risk tier, evidence reviewed, and what approval unlocks.
+- Do not treat broad repository or git permission as approval for high-risk implementation, destructive external actions, production configuration changes, or merging a PR unless the user explicitly approves that specific action.
 
 `main` is protected. Required CI check: `Validate app`.
 
