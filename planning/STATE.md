@@ -1,6 +1,12 @@
 # CoachCast Delivery State
 
-Last updated: 2026-05-28
+Last updated: 2026-06-03
+
+## Low-Token Continuation
+
+Start new Codex sessions from `planning/NEXT_SESSION.md`. It is the compact handoff for current state, next task, suggested skills, and context limits.
+
+Do not use old chat history as project memory. If `planning/NEXT_SESSION.md` is stale, refresh it from this file and `planning/RELEASE_READINESS.md`, then continue from the refreshed handoff.
 
 ## Current Production State
 
@@ -18,12 +24,12 @@ Last updated: 2026-05-28
 - Landing page, app dashboard, onboarding, profile, ideas, and script demo routes exist.
 - Mock fixtures drive the first product flow.
 - Supabase dependencies, typed clients, session proxy, auth routes, workspace onboarding actions, and initial schema migration are in the repo.
-- Supabase cloud project exists: `CoachCast` / `jqutwjhdupqmzhnydxzk` in `eu-central-1`.
-- Vercel has `NEXT_PUBLIC_SUPABASE_URL` configured for Production and Development.
-- Supabase migration `202605260001` is applied to the live project.
+- Supabase cloud projects exist: Production `CoachCast` / `jqutwjhdupqmzhnydxzk` and Staging `CoachCast-Staging` / `ebzjbucqyhpkramomzvp`, both in `eu-central-1`.
+- Vercel Supabase env vars are configured so Production targets Production Supabase and Preview targets Staging Supabase.
+- Supabase migrations `202605260001` and `202606030001` are applied to Production and Staging.
 - Live Supabase TypeScript types have been generated into `src/lib/supabase/database.types.ts`.
-- Vercel Supabase env vars are configured for Production, Development, and Preview.
 - Supabase Auth URL configuration is complete for production, local development, and Vercel preview redirects.
+- Supabase helper functions are hardened in private schema `app_private`, and advisor FK indexes exist for app foreign keys.
 - Production was redeployed after env setup: `dpl_EgRR5RQqPzUYUsTDJCaG99qQQm54`.
 - Live production auth/workspace write validation passed with a confirmed test user; the test user and workspace were cleaned up.
 - Live workspace, brand profile, and content idea reads use authenticated Supabase server queries; demo fixtures remain only for no-config demo mode.
@@ -47,10 +53,10 @@ Current release gate:
 
 Immediate next engineering goals:
 
-1. Recheck public self-service sign-up after Supabase Auth rate limiting clears, or configure custom SMTP before real users.
+1. Resolve public self-service sign-up readiness by configuring custom SMTP or keeping public sign-up closed, and enable or explicitly accept Supabase Auth leaked password protection.
 2. Monitor the daily Vercel Cron worker path and decide when the product needs a more frequent schedule or a later queue service.
 3. Add the next AI pipeline slice after `brand_scan` only with a prompt contract, eval fixture, and worker validation plan.
-4. Create a separate staging Supabase environment before real users or serious preview testing.
+4. Add production observability, privacy/terms, broader security gates, and browser accessibility checks before real users.
 
 ## Validation Baseline
 
@@ -75,10 +81,10 @@ Production deployment validation:
 ## Known Gaps
 
 - Real-user release blockers are tracked in `planning/RELEASE_READINESS.md`.
-- Supabase `db lint --linked` timed out during remote validation and should be retried after the pooler auth circuit breaker clears.
-- Public self-service sign-up returned `sign-up-failed` while direct Supabase Auth sign-up returned HTTP 429, so the email sign-up path needs a later provider-rate-limit or SMTP check.
+- Supabase database lint/advisor findings for DB/RLS posture were resolved on 2026-06-03; the remaining Auth leaked-password warning is tracked under public sign-up readiness.
+- Public self-service sign-up returned `sign-up-failed` while direct Supabase Auth sign-up returned HTTP 429 on 2026-05-28 and again on 2026-05-31, so the email sign-up path needs custom SMTP or an explicit decision to keep public sign-up closed.
 - Rube, Composio, and Supabase MCP servers are present in Codex config, but their tools are not currently exposed in the callable tool list.
-- No staging environment is configured yet.
+- Preview uses Staging Supabase, but direct Preview smoke against Vercel-protected URLs returns `401`; use `vercel curl` for protected Preview route checks.
 - Brand scan worker execution is live-validated behind a protected API route with a daily Vercel Cron invocation path; idea generation is not implemented.
 - Optional local pre-push hook is committed in `.githooks/`; run `npm run hooks:install` to enable it locally.
 - CI has dependency audit and a lightweight committed-secret scan; broader SAST/SBOM/image scanning are future hardening steps.
@@ -187,3 +193,25 @@ Why: this proves the deployed app, Vercel server-only env config, Supabase servi
 Decision: add Supabase clients, session proxy, initial RLS migration, and schema tests before building auth UI.
 
 Why: the app needs a tenant-safe data contract before real trainer data or AI outputs are stored.
+
+### 2026-05-31: Adopt Low-Token Continuation Workflow
+
+Decision: add `planning/NEXT_SESSION.md` as the compact session entry point and add context-budget rules to `AGENTS.md`.
+
+Why: Token Optimizer showed the main cost driver was long-session context fill and repeated compaction, not project instruction size. Future sessions should load a small task packet instead of inheriting long chat history.
+
+### 2026-05-31: Isolate Vercel Preview With Staging Supabase
+
+Decision: create Supabase project `CoachCast-Staging` / `ebzjbucqyhpkramomzvp` in `eu-central-1` and point Vercel Preview Supabase env vars at staging while leaving Production env vars on `CoachCast` / `jqutwjhdupqmzhnydxzk`.
+
+Evidence: Preview validation used protected Vercel route checks with `vercel curl`, signed in with a staging-only confirmed user, created an onboarding workspace in staging, verified matching production counts stayed 0, and cleaned up staging test data.
+
+Why: preview deployments and migration validation need an isolated database/Auth target before real users or serious preview testing.
+
+### 2026-06-03: Harden Supabase Advisor Findings
+
+Decision: add migration `202606030001_harden_database_advisor_findings.sql` to move helper functions into private schema `app_private`, set stable function search paths, restrict helper grants, and add FK indexes flagged by Supabase advisors.
+
+Evidence: Production and Staging `npx supabase db lint --linked --level warning --fail-on none` passed with no schema errors; advisors no longer report mutable function search paths, executable security definer helpers for anon/authenticated, or unindexed foreign keys; post-migration sign-in/onboarding validations passed in Production and Preview with test data cleanup.
+
+Why: database security and performance advisor findings should be resolved before real trainer data enters the system.
