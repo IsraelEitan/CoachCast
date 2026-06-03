@@ -37,7 +37,7 @@ Current Vercel project:
 Current remaining cloud setup:
 
 - recheck public self-service sign-up after Supabase Auth rate limiting clears, or configure custom SMTP before real users
-- create a separate staging Supabase project before real users or serious preview testing
+- rerun Supabase DB lint/advisors before real users
 
 ## Step 1: Create GitHub Repository
 
@@ -88,6 +88,7 @@ Deployment smoke policy:
 - GitHub CI validates every pull request with build and local smoke checks.
 - Vercel validates every pull request with a preview deployment status.
 - The `Deployment Smoke` workflow runs only for Vercel `Production` deployments because preview deployments can be protected by Vercel Authentication and return `401` to unauthenticated CI smoke checks.
+- For protected Preview deployments, use `vercel curl` for authenticated route checks or configure an explicit Vercel protection bypass for smoke automation.
 - Production deployment smoke uses the GitHub repository variable `PRODUCTION_URL`, currently `https://coachcast-zeta.vercel.app`, so smoke checks target the public production alias instead of a protected generated deployment URL.
 
 ## Step 3: Configure Environment Variables
@@ -136,6 +137,12 @@ vercel env add NEXT_PUBLIC_SUPABASE_URL preview
 vercel env add NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY preview
 vercel env add SUPABASE_SECRET_KEY preview
 ```
+
+Environment ownership:
+
+- Production Supabase: `CoachCast` / `jqutwjhdupqmzhnydxzk`
+- Preview Supabase: `CoachCast-Staging` / `ebzjbucqyhpkramomzvp`
+- Development may remain no-config demo mode unless local live-Supabase testing is intentional.
 
 Do not add `AI_WORKER_SECRET` or `CRON_SECRET` to an environment until you intentionally want the protected worker route to be callable there. The route stays disabled without at least one of those caller secrets.
 

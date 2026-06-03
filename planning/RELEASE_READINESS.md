@@ -32,6 +32,9 @@ Current evidence:
 - Public app sign-up returned `sign-up-failed` on 2026-05-28.
 - Direct Supabase Auth sign-up returned HTTP `429` on 2026-05-28.
 - This is consistent with provider-side sign-up/email rate limiting or email delivery configuration.
+- Direct Supabase Auth sign-up with a unique public-style test address returned HTTP `429` again on 2026-05-31 and created 0 Auth users.
+- Supabase documentation says the built-in email service is for exploration/demo use, is not intended for production, limits messages heavily, and requires custom SMTP for production user email delivery.
+- Supabase security advisor still reports leaked password protection disabled as of 2026-06-03.
 
 Required resolution:
 
@@ -40,6 +43,7 @@ Required resolution:
 - Verify confirmation email delivery, confirmation redirect, sign-in after confirmation, and resend behavior.
 - Verify error states for duplicate email, weak password, invalid email, and rate limits.
 - Decide whether sign-up should require email confirmation before workspace creation.
+- Enable Supabase Auth leaked password protection before public sign-up or explicitly accept the residual risk.
 
 Validation evidence:
 
@@ -54,9 +58,11 @@ Rollback / cleanup:
 
 ### 2. Separate Staging Supabase Environment
 
-Status: Open
+Status: Resolved on 2026-05-31
 
 Tracking: GitHub issue #16
+
+Acceptance packet: `planning/acceptance/staging-supabase-preview.md`
 
 Risk: Production data isolation, preview safety, migration safety, key rotation.
 
@@ -64,32 +70,39 @@ Trigger: Before real users, serious preview testing, destructive or complex migr
 
 Current evidence:
 
-- One Supabase project currently backs Production, Preview, and Development.
-- This is acceptable only during foundation work before real users.
+- Production Supabase remains `CoachCast` / `jqutwjhdupqmzhnydxzk` in `eu-central-1`.
+- Staging Supabase is `CoachCast-Staging` / `ebzjbucqyhpkramomzvp` in `eu-central-1`.
+- Vercel Preview Supabase env vars were updated on 2026-05-31 to use staging URL, publishable key, and server-side key.
+- Vercel Production Supabase env vars remain present and were not targeted by the Preview env update commands.
 
 Required resolution:
 
-- Create a dedicated staging Supabase project.
-- Apply all migrations to staging.
-- Point Vercel Preview env vars at staging Supabase.
-- Keep Vercel Production env vars pointed at production Supabase.
-- Document key rotation and environment ownership.
-- Validate sign-up, sign-in, workspace creation, and RLS on a Vercel preview deployment.
+- Complete. Keep Production and Preview Supabase variables separated.
+- Keep live Preview OpenAI worker variables disabled unless explicitly approved for a future validation packet.
+- Rotate staging keys from the Supabase dashboard if a staging key is exposed or if the staging project is shared beyond the core operator group.
 
 Validation evidence:
 
-- Vercel Preview uses staging Supabase URL and keys.
-- Production smoke still uses production Supabase.
-- Staging validation test data does not appear in production.
+- Staging migration history includes `202605260001`.
+- Staging schema has all 6 application tables with RLS enabled and 24 public policies.
+- Generated staging database types match `src/lib/supabase/database.types.ts`.
+- Fresh Preview deployment `dpl_FWMQo9w1vRn6j1dvYLk3MQjxfVcY` at `https://coachcast-l0fv2dres-israeleitans-projects.vercel.app` built after the Preview env update.
+- `npm run smoke` against that Preview URL returned `401` on `/api/health` because Vercel Authentication protects Preview deployments.
+- Equivalent protected route checks using `vercel curl` passed for `/api/health`, `/`, `/app`, `/app/onboarding`, and `/app/scripts/demo`.
+- Preview sign-in succeeded with confirmed staging-only user `coachcast-staging-1780235504@example.com`.
+- Preview onboarding created `CoachCast Staging Validation 1780235504` in staging with 1 workspace and 1 owner membership.
+- Matching validation user/workspace counts were 0 in Production.
+- Cleanup deleted the staging Auth user and verified 0 matching users, workspaces, memberships, AI jobs, and brand profiles remained in staging.
 
 Rollback / cleanup:
 
 - Restore Preview env vars to the prior known-good values if preview auth breaks.
 - Delete staging test users/workspaces after validation.
+- If staging becomes misconfigured, remove or rotate the Vercel Preview Supabase env vars and redeploy Preview.
 
 ### 3. Supabase Database Lint And Advisors
 
-Status: Open
+Status: Resolved on 2026-06-03
 
 Risk: Database security, performance, RLS posture.
 
@@ -99,22 +112,29 @@ Current evidence:
 
 - `npx supabase db lint --linked` timed out during earlier validation after pooler/auth circuit breaker errors.
 - Live schema verification found 6 app tables, RLS on all 6, and 24 public policies.
+- Production and Staging lint completed on 2026-06-03 with no schema errors.
+- Migration `202606030001_harden_database_advisor_findings.sql` moved helper functions into `app_private`, set a stable trigger helper search path, and added FK indexes for advisor findings.
 
 Required resolution:
 
-- Rerun `npx supabase db lint --linked`.
-- Review Supabase security and performance advisors.
-- Address or explicitly accept findings with rationale.
+- Complete for database/RLS findings.
 - Keep RLS and membership policies covered by tests.
+- Continue tracking Supabase Auth leaked password protection under blocker 1 because it is an Auth configuration issue tied to public sign-up readiness.
 
 Validation evidence:
 
-- Passing lint/advisor report or documented accepted findings.
-- `npm run verify` still passes after any migration or policy changes.
+- Production `npx supabase db lint --linked --level warning --fail-on none` passed with no schema errors on 2026-06-03.
+- Staging `npx supabase db lint --linked --level warning --fail-on none` passed with no schema errors on 2026-06-03.
+- Production and Staging advisors no longer report `function_search_path_mutable`, `anon_security_definer_function_executable`, `authenticated_security_definer_function_executable`, or `unindexed_foreign_keys`.
+- Production app validation after the migration created confirmed test user `coachcast-migration-prod-1780492025@example.com`, signed in through `https://coachcast-zeta.vercel.app`, created workspace `CoachCast Migration Prod 1780492025`, rendered it on `/app`, and cleaned up to 0 matching users, workspaces, memberships, AI jobs, and brand profiles.
+- Staging Preview validation after the migration created confirmed test user `coachcast-migration-stage-1780491801@example.com`, signed in through Preview, created workspace `CoachCast Migration Stage 1780491801`, rendered it on `/app`, and cleaned up to 0 matching users, workspaces, and memberships.
+- `unused_index` INFO findings for the new FK indexes are accepted for now because the indexes were just added to satisfy FK coverage and the product has little real traffic. Reassess after real usage or when query plans are reviewed.
+- `auth_leaked_password_protection` remains open under blocker 1.
 
 Rollback / cleanup:
 
-- Use backward-compatible migrations.
+- Migration `202606030001_harden_database_advisor_findings.sql` is backward-compatible and contains no destructive data changes.
+- If a regression is discovered, create a forward migration that moves helper functions back to `public` or adjusts function grants/policies, and drop the three new FK indexes only if query planning proves they are harmful.
 - Keep destructive data changes separate from app deploys.
 
 ### 4. Production Observability And Incident Response
