@@ -74,6 +74,8 @@ npm run docker:build
 - Use squash merge by default.
 - Include summary, why, assumptions, affected files, validation, risk, rollback, and remaining gaps in every PR.
 - Do not stage unrelated local changes.
+- When user approval is needed, say `Approval needed:` clearly, name the exact action, risk tier, evidence reviewed, and what approval unlocks.
+- Do not treat broad repository or git permission as approval for high-risk implementation, destructive external actions, production configuration changes, or merging a PR unless the user explicitly approves that specific action.
 
 `main` is protected. Required CI check: `Validate app`.
 
